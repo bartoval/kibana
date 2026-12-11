@@ -11,6 +11,7 @@ import { omit, pick } from 'lodash';
 import deepEqual from 'react-fast-compare';
 import type { Observable } from 'rxjs';
 import { BehaviorSubject, combineLatest, map, skip, Subject } from 'rxjs';
+import { AS_CODE_DATA_VIEW_SPEC_TYPE } from '@kbn/as-code-data-views-schema';
 import type { Adapters } from '@kbn/inspector-plugin/common';
 import type { ISearchSource, SerializedSearchSourceFields } from '@kbn/data-plugin/common';
 import type { DataView } from '@kbn/data-views-plugin/common';
@@ -69,6 +70,16 @@ type TableSubjects = {
 };
 
 const tableStateKeys = [...EDITABLE_SAVED_SEARCH_KEYS, 'viewMode'] as const;
+
+const withLoadedDataViewId = (
+  panelTab: SearchEmbeddablePanelTab,
+  dataViewId: string | undefined
+): SearchEmbeddablePanelTab => {
+  if (panelTab.tab?.data_source.type === AS_CODE_DATA_VIEW_SPEC_TYPE && dataViewId) {
+    return { ...panelTab, inlineDataViewId: dataViewId };
+  }
+  return panelTab;
+};
 
 const initializeSearchSource = async (
   discoverServices: DiscoverServices,
@@ -172,8 +183,6 @@ export const initializeSearchEmbeddableApi = async ({
   reinitializeState: (panelTab: SearchEmbeddablePanelTab) => Promise<void>;
   esqlSource$: BehaviorSubject<EsqlSource | undefined>;
 }> => {
-  /** The tab the panel shows, which the subjects below publish */
-  let panelTab = initialTab;
   const initialState = toTabInitState(initialTab);
 
   /** We **must** have a search source, so start by initializing it  */
@@ -181,6 +190,8 @@ export const initializeSearchEmbeddableApi = async ({
     discoverServices,
     initialState.serializedSearchSource
   );
+  /** The tab the panel shows, which the subjects below publish */
+  let panelTab = withLoadedDataViewId(initialTab, dataView?.id);
   const searchSource$ = new BehaviorSubject<ISearchSource>(searchSource);
   const dataSources$ = new BehaviorSubject<DataView[] | undefined>(
     dataView ? [dataView] : undefined
@@ -367,7 +378,7 @@ export const initializeSearchEmbeddableApi = async ({
     );
 
     // A tab the panel cannot load leaves the tab it shows unchanged
-    panelTab = nextPanelTab;
+    panelTab = withLoadedDataViewId(nextPanelTab, newDataView?.id);
 
     // Ensure all state updates happen synchronously to prevent multiple reloads
     savedSearch$.next({ ...savedSearch$.getValue(), tabTypeState: state.tabTypeState });

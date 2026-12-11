@@ -12,6 +12,7 @@ import { BehaviorSubject, firstValueFrom } from 'rxjs';
 
 import {
   AS_CODE_DATA_VIEW_REFERENCE_TYPE,
+  AS_CODE_DATA_VIEW_SPEC_TYPE,
   AS_CODE_ESQL_DATA_SOURCE_TYPE,
 } from '@kbn/as-code-data-views-schema';
 import type { DiscoverSessionApiEmbeddableTab } from '@kbn/as-code-discover-schema';
@@ -815,6 +816,38 @@ describe('saved search embeddable', () => {
       await waitOneTick();
 
       expect(createSearchSource.mock.calls[0][0]).toHaveProperty('index', dataViewMock.id);
+    });
+
+    it('omits the inline Data View ID and keeps other Data View IDs when serializing panel filters', async () => {
+      const { search } = createSearchFnMock(1);
+      const dataView = buildDataViewMock({
+        id: 'runtime-view',
+        title: 'logs-*',
+        isPersisted: false,
+      });
+      const tab = {
+        ...classicTab,
+        data_source: { type: AS_CODE_DATA_VIEW_SPEC_TYPE, index_pattern: 'logs-*' },
+      } satisfies DiscoverSessionApiEmbeddableTab;
+      runtimeState = getInitialRuntimeState({ tab, dataView, searchMock: search });
+      const { api } = await factory.buildEmbeddable({
+        initializeDrilldownsManager,
+        initialState: { title: 'Inline Data View', tabs: [tab] },
+        finalizeApi: finalizeApiMock,
+        uuid,
+        parentApi: mockedDashboardApi,
+      });
+
+      const query = { match_phrase: { extension: 'png' } };
+      api.setFilters([
+        { meta: { index: dataView.id }, query },
+        { meta: { index: 'other-view' }, query },
+      ]);
+
+      expect(api.serializeState()).toHaveProperty('tabs.0.filters', [
+        { type: 'dsl', dsl: { query } },
+        { type: 'dsl', data_view_id: 'other-view', dsl: { query } },
+      ]);
     });
 
     it('should be empty for esql$ when the initial query is not an ES|QL query', async () => {
